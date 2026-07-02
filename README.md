@@ -1,9 +1,20 @@
 # RoboZZle for the Sega Master System
 
-A port of the RoboZZle puzzle-game engine (from RoboZZle-Droid) to the Sega
-Master System, built with [devkitSMS](https://github.com/sverx/devkitSMS) /
-SMSlib and SDCC — now including the **entire bundled offline puzzle
-database: 10,130 puzzles**, in a 1MB banked ROM.
+A port of the RoboZZle puzzle-programming game to the Sega Master System,
+built with [devkitSMS](https://github.com/sverx/devkitSMS) / SMSlib and
+SDCC — including the entire offline puzzle database (10,137 puzzles) in a
+1MB banked ROM.
+
+## Sources
+
+- The game logic (`src/engine.c`) is ported from the Java source of
+  **[lostmsu/RoboZZle-Droid](https://github.com/lostmsu/RoboZZle-Droid)**,
+  an Android port of the original RoboZZle web game.
+- The puzzle database (`tools/pack.py`'s input) comes from
+  **[jefferson-jscode/RoboZZle-Droid](https://github.com/jefferson-jscode/RoboZZle-Droid)**,
+  a fork of the above that bundles an offline SQLite database of levels
+  (`assets/databases/ROBOZZLE`) — the original repo has no puzzle data of
+  its own, since the live app streams levels from a web service instead.
 
 ## What this is (and isn't)
 
@@ -12,28 +23,41 @@ service, plus login, achievements, comments, telemetry, etc. None of that
 has an SMS equivalent — real SMS hardware has no network — so this port
 keeps what actually plays.
 
-- `src/engine.c` is a line-by-line port of `ProgramState.step()` from
-  `RoboZZle-Droid-master/src/.../model/ProgramState.java` (same state
-  machine: instruction pointer, color-conditioned skips, a call stack for
-  subroutine/recursive calls, WIN/FALL/PROGRAM-ENDED/STACK-OVERFLOW/
-  MAX-STEPS outcomes). The one deliberate deviation is the call-stack
-  depth: the original allows 4096 (effectively "unbounded, as an
-  infinite-loop guard"); this port uses 48, which is ample for real
+- `src/engine.c` is a line-by-line port of `ProgramState.step()` (same
+  state machine: instruction pointer, color-conditioned skips, a call
+  stack for subroutine/recursive calls, WIN/FALL/PROGRAM-ENDED/
+  STACK-OVERFLOW/MAX-STEPS outcomes). The one deliberate deviation is the
+  call-stack depth: the original allows 4096 (effectively "unbounded, as
+  an infinite-loop guard"); this port uses 48, which is ample for real
   solutions and just triggers the overflow guard sooner on a genuinely
-  broken program. Function length was bumped from an earlier 5-slot cap to
-  **10**, since the real puzzle database uses lengths up to 10.
-- The app itself ships **no puzzles in code** — the Android build bundles a
-  10,131-row SQLite database (`assets/databases/ROBOZZLE`) that the app
-  reads from at runtime. This port's `tools/pack.py` reads that same
-  database, filters out a single row with unusable/malformed data, sorts
-  the rest by difficulty (then id) for a sensible easy→hard progression,
-  and compresses each puzzle's 16×12 grid with simple run-length encoding.
-  The result — **10,130 puzzles** — is compiled directly into 54 banked
-  16KB ROM banks (see "How the puzzle data is stored" below).
-- All Android UI/achievements/login/network/telemetry code was left behind;
-  the SMS version has its own tile/sprite-based UI (`src/ui.c`,
-  `src/tiles.c`) with a paginated puzzle browser instead of a scrolling
-  list view.
+  broken program. Function length allows up to 10 instructions per slot,
+  matching the longest functions used anywhere in the real puzzle
+  database.
+- All Android UI/achievements/login/network/telemetry code was left
+  behind; the SMS version has its own tile/sprite-based UI (`src/ui.c`,
+  `src/tiles.c`) with a paginated puzzle browser (10,000+ entries don't
+  fit a scrolling list the way the Android app shows them).
+
+## The puzzle list
+
+10,137 puzzles total, in three groups, back to back:
+
+1. **Indices 0-6** — seven original tutorial puzzles ("First Steps,"
+   "Turn," "Keep Going," "Helper Function," "Follow the Colors," "Painter,"
+   "Fork in the Road"), hand-authored for the very first version of this
+   port, before it had access to the real database. Kept as a gentle
+   intro, each independently verified solvable.
+2. **Indices 7-63** — 57 puzzles authored by `igoro` (RoboZZle's creator)
+   or with a blank `submittedBy`. These sit at the very lowest IDs in the
+   database and read like a deliberate hand-made progression ("Star-studded
+   path I/II/III/IV," etc.), so they're treated as "the standard set."
+3. **Indices 64+** — everything else: ~10,073 puzzles from the other
+   ~1,800 contributors to the original site, sorted by difficulty then id.
+   (The difficulty field is user-submitted on the original site and
+   somewhat noisy — treat it as a rough guide, not a strict curriculum.)
+
+`about` (flavor text) isn't included — only what's needed to actually play
+(grid, robot, functions, allowed colors, title).
 
 ## Controls
 
@@ -74,7 +98,7 @@ one of 7 symbols — wall, or floor/star × red/green/blue — and runs up to
 banks, 52 of them, never splitting a record across a bank boundary. A
 separate small index (2 more banks, 3 bytes per puzzle: bank number +
 offset) lets the game jump straight to any puzzle by its position in the
-sorted list without scanning.
+list without scanning.
 
 At runtime, `src/puzzle_bank.c` maps the index bank, reads a puzzle's
 (bank, offset), maps that data bank, and decodes directly into the
@@ -86,9 +110,7 @@ The 54 data/index banks are generated as C source (`banks/bankN.c`, one
 than hand-written assembly — SDCC compiles a 16KB array in well under a
 second, and this sidesteps an obscure `sdasz80`/`sdld` linker quirk where
 hand-declared `.area NAME (ABS)` sections with numeric-suffixed names
-occasionally get merged across unrelated banks. All 10,130 decoded records
-were cross-checked byte-for-byte against the source SQLite database as
-part of building this.
+occasionally get merged across unrelated banks.
 
 ## Building
 
@@ -103,8 +125,9 @@ gcc -O2 -o /usr/local/bin/makesms ../devkitSMS/makesms/src/makesms.c
 ```
 
 The banked puzzle data (`banks/bankN.c`, `banks.mk`) isn't included in this
-archive — regenerate it from your own copy of the RoboZZle-Droid SQLite
-database (`assets/databases/ROBOZZLE` in the app repo/APK):
+archive — regenerate it from your own copy of the offline RoboZZle-Droid
+SQLite database (`assets/databases/ROBOZZLE`, from
+[jefferson-jscode/RoboZZle-Droid](https://github.com/jefferson-jscode/RoboZZle-Droid)):
 
 ```
 python3 tools/pack.py   # edit DB_PATH at the top of the script first
@@ -132,8 +155,8 @@ couple of banks.
 ## Source layout
 
 - `src/robozzle.h` — shared types/constants
-- `src/engine.c` — the ported simulation (`engine_step()` etc.), now
-  operating on plain RAM globals rather than a ROM `Puzzle` struct
+- `src/engine.c` — the ported simulation (`engine_step()` etc.), operating
+  on plain RAM globals rather than a ROM `Puzzle` struct
 - `src/puzzle_bank.c` — banked ROM access: index lookup, title reads for
   the browser, and full puzzle decode (RLE grid + metadata) into RAM
 - `src/tiles.c` — tile/palette generation (icons are built at boot from
@@ -141,38 +164,22 @@ couple of banks.
 - `src/ui.c` — grid/editor/sprite rendering, plus the paginated browser
 - `src/main.c` — menu / edit / run / result state machine and input
   handling
-- `tools/pack.py` — reads the RoboZZle SQLite database and generates the
-  banked puzzle data
+- `tools/pack.py` — reads the RoboZZle SQLite database, prepends the 7
+  original puzzles, sorts everything, and generates the banked puzzle data
 - `banks.mk` — generated by `pack.py`; lists the bank object files and
   their linker addresses (included by the main Makefile)
 
 ## Known limitations
 
 - I verified the *puzzle data* by decoding it back out of the built ROM
-  and diffing against the source database (all spot-checked records
-  matched exactly, including the first, last, and several in between), and
-  the *engine logic* against an independent Python re-implementation
-  earlier in this project. I wasn't able to get a headless SMS emulator
-  running screenshots inside this sandbox (every option I tried — osmose,
-  MAME's SMS driver requiring a copyrighted BIOS — hit a dead end), so the
-  on-screen browser/editor with this much bigger dataset hasn't been
-  visually confirmed beyond the earlier single-puzzle testing you did.
-  Worth a look at the puzzle browser specifically, since it's new: paging,
-  the ×10-page jump, and titles near bank boundaries are the parts most
-  likely to have an off-by-one if something's off.
-- Puzzle `about` (flavor text) isn't included — only what's needed to
-  actually play (grid, robot, functions, allowed colors, title).
-- Sort order: **7 hand-authored tutorial puzzles from the original version
-  of this port** ("First Steps," "Turn," "Keep Going," "Helper Function,"
-  "Follow the Colors," "Painter," "Fork in the Road") come first, indices
-  0-6 — these were written before this port had access to the real puzzle
-  database and are kept as a gentle intro. After that, the 57 puzzles
-  authored by `igoro` (RoboZZle's creator) or with a blank `submittedBy`
-  follow (indices 7-63) — these sit at the very lowest puzzle IDs in the
-  database and read like a deliberate hand-made progression
-  ("Star-studded path I/II/III/IV" etc.), so they're treated as "the
-  standard set." Everything else (the other ~1,800 contributors' puzzles)
-  follows after that. Within each group, puzzles are sorted by difficulty
-  then id. The difficulty field itself is user-submitted on the original
-  site and somewhat noisy, so treat it as a rough guide rather than a
-  strict curriculum.
+  and diffing against the source database (spot-checked records matched
+  exactly, including the first, last, and several in between, plus all 7
+  original puzzles re-verified solvable against a reference simulator
+  after being merged in), and the *engine logic* against an independent
+  Python re-implementation early in this project. I wasn't able to get a
+  headless SMS emulator running screenshots inside this sandbox (every
+  option I tried — osmose, MAME's SMS driver requiring a copyrighted BIOS —
+  hit a dead end), so the puzzle browser hasn't been visually confirmed
+  the way the single-puzzle editor was with earlier screenshots. Worth a
+  look at paging, the ×10-page jump, and titles near bank boundaries if
+  something seems off.
